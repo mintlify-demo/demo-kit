@@ -51,11 +51,17 @@ done <<<"$expected"
 [ "$n_open" -eq 12 ] || bad "open demo PRs: $n_open (expected 12)"
 [ "$n_main" -eq 12 ] || bad "demo PRs targeting main: $n_main (expected 12)"
 
-say "== docs open PRs (expect none)"
-docs_open=$(gh pr list --repo "$ORG/docs" --state open --limit 100 --json number,title,author \
-  --jq '.[] | "#\(.number) \(.author.login) \(.title)"')
-if [ -n "$docs_open" ]; then bad "open PRs in docs:"$'\n'"$docs_open"
-else say "  none ok"; fi
+# reset.sh closes only PRs opened by the Mintlify app / Autopilot (manifest bot_author_regex) and
+# deliberately leaves PRs opened by people alone, so only automation PRs count here.
+say "== docs open automation PRs (expect none; PRs opened by people are ignored)"
+BOT_RE=$(jq -r '.bot_author_regex' "$MANIFEST")
+docs_prs=$(gh pr list --repo "$ORG/docs" --state open --limit 100 --json number,title,author)
+docs_bot=$(jq -r --arg re "$BOT_RE" '.[] | select(.author.login | test($re; "i"))
+  | "#\(.number) \(.author.login) \(.title)"' <<<"$docs_prs")
+jq -r --arg re "$BOT_RE" '.[] | select(.author.login | test($re; "i") | not)
+  | "  ignore #\(.number) [\(.author.login)] \(.title) (not opened by automation)"' <<<"$docs_prs"
+if [ -n "$docs_bot" ]; then bad "open automation PRs in docs:"$'\n'"$docs_bot"
+else say "  no automation PRs ok"; fi
 
 say "== docs restore sections (expect identical to their baseline tags)"
 while IFS=$'\t' read -r repo btag paths tabs; do
